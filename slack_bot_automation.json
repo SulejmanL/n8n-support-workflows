@@ -1,0 +1,235 @@
+{
+  "name": "WanderCheap Slack Bot (Final)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "slack-slash-command",
+        "options": {}
+      },
+      "id": "d2a9eda5-ddff-489e-aa08-28a09fd479ff",
+      "name": "Slack Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -400,
+        150
+      ],
+      "webhookId": "0995f01b-84d2-48df-8adc-e253345630fe",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.text }}",
+                    "rightValue": "status",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    },
+                    "id": "6043bc33-ca79-4e59-b3f2-57cabcca6e30"
+                  }
+                ],
+                "combinator": "and"
+              }
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 3
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.text }}",
+                    "rightValue": "ai",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    },
+                    "id": "5b89156d-a9cc-410e-9ae6-e817da4d67b7"
+                  }
+                ],
+                "combinator": "and"
+              }
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "3236b6ac-0cde-4f52-ab1e-d630698e5c22",
+      "name": "Route Command",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.4,
+      "position": [
+        -150,
+        150
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "={{ $node[\"Slack Webhook\"].json.body.channel_id }}",
+          "mode": "id"
+        },
+        "text": "✈️ *WanderCheap System Status: Online*\nAll travel deal scrapers are running normally. Ready to find cheap flights!",
+        "otherOptions": {}
+      },
+      "id": "63f11635-2b7a-4090-b2bf-a91bd473160a",
+      "name": "Respond Status",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.4,
+      "position": [
+        100,
+        50
+      ],
+      "webhookId": "3cae8e28-39ac-4e11-875e-53783c07b88b",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "Vrty0k91XcDXrYXn",
+          "name": "Slack OAuth2 API"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemini-3-flash-preview",
+          "mode": "list",
+          "cachedResultName": "models/gemini-3-flash-preview"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are the WanderCheap Travel Genius. Answer this inquiry using Google Search (if available) to find the best budget travel info: {{ $node[\"Slack Webhook\"].json.body.text }}"
+            }
+          ]
+        },
+        "builtInTools": {},
+        "options": {
+          "simplifyOutput": true
+        }
+      },
+      "id": "ac257042-9ac7-481e-b95d-6ab52758dca9",
+      "name": "Google Gemini Assistant",
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1.1,
+      "position": [
+        100,
+        250
+      ],
+      "credentials": {
+        "googlePalmApi": {
+          "id": "aCANCHpxNRA9aGWQ",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "message",
+        "operation": "post",
+        "authentication": "oAuth2",
+        "select": "channel",
+        "channelId": {
+          "__rl": true,
+          "value": "={{ $node[\"Slack Webhook\"].json.body.channel_id }}",
+          "mode": "id"
+        },
+        "text": "=🤖 *AI Response:* {{ $json.output }}",
+        "otherOptions": {}
+      },
+      "id": "a6c72fbb-c95e-4533-978b-fd269ec88454",
+      "name": "Respond AI",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.4,
+      "position": [
+        350,
+        250
+      ],
+      "webhookId": "4836aca5-6a76-48f0-ab4d-ac9870bd9b41",
+      "credentials": {
+        "slackOAuth2Api": {
+          "id": "Vrty0k91XcDXrYXn",
+          "name": "Slack OAuth2 API"
+        }
+      },
+      "onError": "continueErrorOutput"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Slack Webhook": {
+      "main": [
+        [
+          {
+            "node": "Route Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route Command": {
+      "main": [
+        [
+          {
+            "node": "Respond Status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Google Gemini Assistant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Gemini Assistant": {
+      "main": [
+        [
+          {
+            "node": "Respond AI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "773ab21eb336e9aff9dd86af80c743cb8d14441064ad2b5bc751040c806805a4"
+  },
+  "id": "lOlQCLFqyjHsXk6T",
+  "tags": []
+}
