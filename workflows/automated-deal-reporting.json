@@ -140,7 +140,7 @@
       ],
       "credentials": {
         "googleSheetsOAuth2Api": {
-          "id": "YOUR_GOOGLE_CREDENTIAL_ID",
+          "id": "YOUR_GOOGLESHEETSOAUTH2API_CREDENTIAL_ID",
           "name": "Google Sheets account"
         }
       }

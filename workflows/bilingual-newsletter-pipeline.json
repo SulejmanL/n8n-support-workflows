@@ -1,0 +1,260 @@
+{
+  "name": "WanderCheap Newsletter -> Google Sheets",
+  "nodes": [
+    {
+      "id": "wc-webhook-1",
+      "name": "NewsletterWebhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "webhookId": "wandercheap-newsletter",
+      "onError": "continueRegularOutput",
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "wandercheap-newsletter",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "*"
+        }
+      }
+    },
+    {
+      "id": "wc-code-1",
+      "name": "ValidateEmail",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "onError": "continueRegularOutput",
+      "position": [
+        240,
+        300
+      ],
+      "parameters": {
+        "jsCode": "try {\n  const raw = $input.first().json || {};\n  const body = raw.body ?? raw;\n  const email = String(body.email || '').trim().toLowerCase();\n  const lang = body.lang === 'sr' ? 'sr' : 'en';\n  const page = String(body.page || '/').slice(0, 180);\n  const parts = email.split('@');\n  const valid = parts.length === 2 && parts[0].length > 0 && parts[1].includes('.') && !email.includes(' ') && email.length <= 254;\n  return [{ json: { valid, email, lang, page, subscribedAt: new Date().toISOString() } }];\n} catch (err) {\n  return [{ json: { valid: false, email: '', lang: 'en', page: '/', subscribedAt: new Date().toISOString() } }];\n}"
+      }
+    },
+    {
+      "id": "wc-if-1",
+      "name": "ValidEmailCheck",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        480,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "cond-valid-email",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "wc-sheets-1",
+      "name": "GoogleSheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "onError": "continueRegularOutput",
+      "position": [
+        740,
+        200
+      ],
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "mode": "id",
+          "value": "YOUR_GOOGLE_SHEET_ID"
+        },
+        "sheetName": {
+          "mode": "name",
+          "value": "Subscribers"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [
+            "email"
+          ],
+          "value": {
+            "email": "={{ $json.email }}",
+            "lang": "={{ $json.lang }}",
+            "page": "={{ $json.page }}",
+            "subscribedAt": "={{ $json.subscribedAt }}"
+          },
+          "schema": [
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "lang",
+              "displayName": "lang",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "page",
+              "displayName": "page",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "readOnly": false,
+              "removed": false
+            },
+            {
+              "id": "subscribedAt",
+              "displayName": "subscribedAt",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "readOnly": false,
+              "removed": false
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "wc-resp-ok",
+      "name": "RespondSuccess",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        980,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, status: \"subscribed\", email: $('ValidateEmail').item.json.email }) }}",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "wc-resp-err",
+      "name": "RespondInvalid",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        740,
+        420
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: \"Invalid email address\" }) }}",
+        "options": {
+          "responseCode": 400,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Access-Control-Allow-Origin",
+                "value": "*"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "connections": {
+    "NewsletterWebhook": {
+      "main": [
+        [
+          {
+            "node": "ValidateEmail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ValidateEmail": {
+      "main": [
+        [
+          {
+            "node": "ValidEmailCheck",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ValidEmailCheck": {
+      "main": [
+        [
+          {
+            "node": "GoogleSheets",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "RespondInvalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GoogleSheets": {
+      "main": [
+        [
+          {
+            "node": "RespondSuccess",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

@@ -105,7 +105,7 @@
       "webhookId": "3cae8e28-39ac-4e11-875e-53783c07b88b",
       "credentials": {
         "slackOAuth2Api": {
-          "id": "Vrty0k91XcDXrYXn",
+          "id": "YOUR_SLACKOAUTH2API_CREDENTIAL_ID",
           "name": "Slack OAuth2 API"
         }
       },
@@ -141,7 +141,7 @@
       ],
       "credentials": {
         "googlePalmApi": {
-          "id": "aCANCHpxNRA9aGWQ",
+          "id": "YOUR_GOOGLEPALMAPI_CREDENTIAL_ID",
           "name": "Google Gemini(PaLM) Api account"
         }
       }
@@ -171,7 +171,7 @@
       "webhookId": "4836aca5-6a76-48f0-ab4d-ac9870bd9b41",
       "credentials": {
         "slackOAuth2Api": {
-          "id": "Vrty0k91XcDXrYXn",
+          "id": "YOUR_SLACKOAUTH2API_CREDENTIAL_ID",
           "name": "Slack OAuth2 API"
         }
       },

@@ -1,0 +1,79 @@
+# n8n Support & AI Automation Workflows
+
+Production-tested **n8n** workflow blueprints for SaaS customer support, automated knowledge bases, Slack operations, lead/newsletter capture, and operational reporting.
+
+Built and maintained by **[Sulejman Leković](https://github.com/SulejmanL)** · Live demos running on **[pixelflow.cloud](https://pixelflow.cloud)** and **[wandercheap.com](https://wandercheap.com)**.
+
+> **Security note:** Every workflow JSON in this repository is sanitized. All credential IDs, Google Sheet IDs, and Slack channel IDs are replaced with explicit placeholders (`YOUR_*_CREDENTIAL_ID`, `YOUR_GOOGLE_SHEET_ID`, `YOUR_SLACK_CHANNEL_ID`). Zero API keys or private endpoints are committed.
+
+---
+
+## Workflow Catalog
+
+| Blueprint | Nodes | What It Solves | Key Patterns |
+| :--- | :---: | :--- | :--- |
+| [`workflows/flo-ai-support-assistant.json`](workflows/flo-ai-support-assistant.json) | 15 | **Flo** — live website AI support & lead-capture assistant with structured handoff and zero silent drops. | Webhook validation, grounded context injection, lead capture, resilient fallback responses |
+| [`workflows/kb-live-crawler-qa-bot.json`](workflows/kb-live-crawler-qa-bot.json) | 13 | Interactive Knowledge Base sandbox: crawls a user-submitted website URL, detects anti-bot/CAPTCHA blocks, and answers questions strictly from extracted text. | SSRF protection, per-IP rate limiting (`$getWorkflowStaticData`), `www.` hostname normalization, anti-bot detection, dual-LLM 429 failover |
+| [`workflows/support-chatbot-escalation.json`](workflows/support-chatbot-escalation.json) | 7 | LangChain AI support agent with conversation window memory, automatic Slack escalation for complex tickets, and Google Sheets audit logging. | LangChain Agent, Window Buffer Memory, conditional human-in-the-loop Slack handoff |
+| [`workflows/slack-slash-command-ops.json`](workflows/slack-slash-command-ops.json) | 5 | Internal Slack `/bot` slash-command router supporting system status checks and on-demand LLM Q&A directly inside team channels. | Slack Webhooks, command routing, Gemini AI integration, Slack OAuth2 responses |
+| [`workflows/bilingual-newsletter-pipeline.json`](workflows/bilingual-newsletter-pipeline.json) | 6 | Production webhook backend for bilingual (`EN` / `SR`) newsletter signups with strict payload validation, Google Sheets logging, and clean JSON status responses. | Email & locale validation, structured error handling, CORS-safe webhook responses |
+| [`workflows/automated-deal-reporting.json`](workflows/automated-deal-reporting.json) | 6 | Scheduled multi-source RSS/web consolidation pipeline replacing manual spreadsheet tracking with automated daily updates. | Cron scheduling, multi-feed normalization, Google Sheets append pipeline |
+
+---
+
+## System Architecture
+
+### 1. Live Website Knowledge Base Crawler & Dual-LLM Q&A (`kb-live-crawler-qa-bot.json`)
+
+```mermaid
+flowchart LR
+    U[Website Visitor] -->|POST /webhook/kb-demo| W[Webhook Trigger]
+    W --> G[Validation, SSRF Guard & IP Rate Limit]
+    G -->|Blocked / Invalid| E[Clean JSON Error + Paste/Upload Fallback]
+    G -->|action = scan| C[Multi-Page Crawler + www. Host Normalization]
+    C --> A{Anti-Bot / CAPTCHA Check}
+    A -->|Blocked Page| E
+    A -->|Usable Text| OK[Return Indexed Knowledge Context]
+    G -->|action = chat| P[Primary LLM Model]
+    P -->|200 OK| R[Grounded Answer JSON]
+    P -->|429 / Quota Error| B[Backup Free LLM Fallback]
+    B --> R
+```
+
+### 2. Support Escalation & Audit Loop (`support-chatbot-escalation.json`)
+
+```mermaid
+flowchart LR
+    M[Incoming Support Message] --> A[LangChain AI Agent + Window Memory]
+    A --> D{Needs Human?}
+    D -->|Yes| S[Escalate to Slack Support Channel]
+    D -->|No| L[Log Transcript to Google Sheets]
+    S --> L
+    L --> RES[Return Structured Response]
+```
+
+---
+
+## Production Engineering Highlights
+
+Real operational failure modes solved across these workflows:
+
+1. **Eliminating Silent Support Drops:** Every webhook path returns an explicit JSON payload (including confirmation or contact-capture prompts when an upstream model times out), preventing users from ever hanging on an unanswered chat thread.
+2. **SSRF & Abuse Hardening on Public Webhooks:** The KB crawler validates URL protocols (`http`/`https` only), blocks IP literals, `localhost`, and private ranges, and enforces per-IP daily scan/chat budgets via `$getWorkflowStaticData('global')`.
+3. **Real-World Web Scraping Edge Cases:** Fixed `www.` vs. apex hostname mismatches that previously dropped valid internal links, and added anti-bot/CAPTCHA detection so blocked domains (like Amazon or Cloudflare challenges) trigger a clean paste/upload UI fallback instead of returning fake `"1 page indexed"` results.
+4. **Resilient 429 Failover:** Caught HTTP `429` quota exhaustion in live n8n executions and wired automatic fallback to a secondary LLM provider so end users never see raw backend errors.
+
+---
+
+## Quick Import Guide
+
+1. Open your **n8n** instance (Cloud or self-hosted).
+2. Click **Workflows → Add workflow → Import from File**.
+3. Pick any JSON file from [`workflows/`](workflows/).
+4. Replace placeholder credentials (`YOUR_OPENAI_CREDENTIAL_ID`, `YOUR_SLACK_CREDENTIAL_ID`, `YOUR_GOOGLE_SHEETS_CREDENTIAL_ID`) with your own n8n credentials.
+5. Replace `YOUR_GOOGLE_SHEET_ID` / `YOUR_SLACK_CHANNEL_ID` in the respective nodes and activate the workflow.
+
+Detailed guides:
+- [`docs/flo-and-kb-architecture.md`](docs/flo-and-kb-architecture.md) — Deep dive into Flo & the Website KB Crawler
+- [`docs/slack-ops-setup.md`](docs/slack-ops-setup.md) — Configuring Slack slash commands & scopes
+- [`docs/reporting-and-newsletter-setup.md`](docs/reporting-and-newsletter-setup.md) — Google Sheets columns & cURL test payloads
