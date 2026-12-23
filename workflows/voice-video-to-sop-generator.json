@@ -1,0 +1,341 @@
+{
+  "name": "Pixelflow Voice & Video to SOP Generator",
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        300
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sop-demo",
+        "responseMode": "responseNode",
+        "options": {
+          "allowedOrigins": "https://pixelflow.cloud,https://www.pixelflow.cloud"
+        }
+      },
+      "webhookId": "sop-demo",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "2",
+      "name": "Validate, Rate Limit & Turnstile",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        300
+      ],
+      "parameters": {
+        "jsCode": "const TURNSTILE_SECRET = 'PASTE_TURNSTILE_SECRET_HERE';\nconst MAX_MONTHLY_SOPS = 120;\n\nconst req = $input.first().json;\nconst b = req.body || {};\nconst h = req.headers || {};\nconst xff = String(h['x-forwarded-for'] || '').split(',').map((x) => x.trim()).filter(Boolean);\nconst ip = String(xff[xff.length - 1] || h['x-real-ip'] || 'x').trim();\nconst stop = (error) => [{ json: { ok: false, error } }];\nconst clean = (v, n) => String(v || '').trim().slice(0, n);\n\nif (b.website) return stop('Spam detected.');\n\nconst s = $getWorkflowStaticData('global');\nconst monthKey = new Date().toISOString().slice(0, 7);\nif (s.month !== monthKey) {\n  s.month = monthKey;\n  s.monthlySops = 0;\n  s.usedEmails = {};\n  s.usedIps = {};\n}\n\nconst email = clean(b.email, 140).toLowerCase();\nif (!/^[^\\s@,;<>]+@[^\\s@,;<>]+\\.[a-z]{2,}$/i.test(email)) {\n  return stop('Please enter a valid work or business email.');\n}\n\nif (s.monthlySops >= MAX_MONTHLY_SOPS) {\n  return stop('Monthly free SOP demo limit reached. Book a call to connect this to your Notion, Guru, or Help Center!');\n}\nif ((s.usedEmails[email] || 0) >= 3 || (s.usedIps[ip] || 0) >= 5) {\n  return stop('Demo limit reached for this session. Book a call to automate SOP & Help Center creation for your team!');\n}\n\nconst turnstileToken = clean(b.turnstileToken, 2500);\nif (!turnstileToken) return stop('Please complete the security check first.');\nif (!TURNSTILE_SECRET || TURNSTILE_SECRET === 'PASTE_TURNSTILE_SECRET_HERE') {\n  return stop('Demo setup pending: Turnstile secret key needs to be added in the n8n Validate, Rate Limit & Turnstile node.');\n}\n\ntry {\n  const tsRes = await this.helpers.httpRequest({\n    method: 'POST',\n    url: 'https://challenges.cloudflare.com/turnstile/v0/siteverify',\n    headers: { 'Content-Type': 'application/json' },\n    body: { secret: TURNSTILE_SECRET, response: turnstileToken, remoteip: ip },\n    json: true,\n    timeout: 8000\n  });\n  if (!tsRes || !tsRes.success) {\n    return stop('Security verification expired or failed. Please refresh and try again.');\n  }\n} catch {\n  return stop('Could not verify security token right now. Please try again.');\n}\n\nconst allowedFormats = ['help-article', 'internal-sop', 'onboarding-guide'];\nconst format = allowedFormats.includes(b.format) ? b.format : 'help-article';\nconst notes = clean(b.notes, 6000);\n\nlet mediaBase64 = '';\nlet mediaMimeType = '';\nif (b.mediaBase64) {\n  const mime = clean(b.mediaMimeType, 60).toLowerCase().split(';')[0];\n  const allowedMimes = [\n    'video/mp4', 'video/webm', 'video/quicktime',\n    'audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/wav', 'audio/webm', 'audio/ogg', 'audio/x-m4a'\n  ];\n  if (!allowedMimes.includes(mime)) {\n    return stop('Unsupported file format. Please upload an MP4/WebM video or MP3/WAV/M4A audio file.');\n  }\n  const rawB64 = String(b.mediaBase64).replace(/^data:[^;]+;base64,/, '').trim();\n  if (rawB64.length > 11200000) {\n    return stop('File is too large for the quick demo. Please keep recordings under 8 MB (about 60 seconds).');\n  }\n  mediaBase64 = rawB64;\n  mediaMimeType = mime;\n}\n\nif (!mediaBase64 && notes.length < 30) {\n  return stop('Upload a short video/voice recording or paste at least 30 characters of process notes.');\n}\n\nreturn [{ json: {\n  ok: true,\n  email,\n  ip,\n  format,\n  notes,\n  hasMedia: Boolean(mediaBase64),\n  mediaBase64,\n  mediaMimeType\n} }];"
+      }
+    },
+    {
+      "id": "3",
+      "name": "Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "cond-valid",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4",
+      "name": "Build Multimodal SOP Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        680,
+        200
+      ],
+      "parameters": {
+        "jsCode": "const d = $input.first().json;\nconst formatGuides = {\n  'help-article': 'Customer-facing Help Center article: clear, reassuring, concise steps, common edge-case FAQ.',\n  'internal-sop': 'Internal team Standard Operating Procedure: role/owner clarity, exact tool actions, escalation rules, QA checks.',\n  'onboarding-guide': 'New teammate onboarding guide: quick context, checklist steps, common mistakes to avoid.'\n};\n\nconst promptText = `Convert this ${d.hasMedia ? 'video/audio walkthrough' : 'process notes'} into a clean, production-ready ${d.format} document.\n\nFORMAT GOAL: ${formatGuides[d.format] || formatGuides['help-article']}\nUSER NOTES / CONTEXT: ${d.notes || '(transcribe and structure directly from the attached recording)'}\n\nReturn STRICT JSON matching this exact schema (no markdown fences around the JSON):\n{\n  \"title\": \"Clear, specific article or SOP title (max 70 chars)\",\n  \"summary\": \"2-sentence overview of what this covers and when to use it\",\n  \"estimatedReadTime\": \"e.g. 2 min read\",\n  \"prerequisites\": [\"Prerequisite or required tool 1\", \"Prerequisite 2\"],\n  \"steps\": [\n    { \"heading\": \"Step 1 short title\", \"detail\": \"Clear actionable instruction\" },\n    { \"heading\": \"Step 2 short title\", \"detail\": \"Clear actionable instruction\" },\n    { \"heading\": \"Step 3 short title\", \"detail\": \"Clear actionable instruction\" }\n  ],\n  \"warnings\": [\"Important edge case or mistake to avoid\"],\n  \"faq\": [\n    { \"q\": \"Likely follow-up question\", \"a\": \"Concise direct answer\" }\n  ]\n}`;\n\nconst parts = [{ text: promptText }];\nif (d.hasMedia && d.mediaBase64 && d.mediaMimeType) {\n  parts.push({ inlineData: { mimeType: d.mediaMimeType, data: d.mediaBase64 } });\n}\n\nreturn [{ json: {\n  body: {\n    contents: [{ role: 'user', parts }],\n    generationConfig: {\n      temperature: 0.35,\n      maxOutputTokens: 2048,\n      responseMimeType: 'application/json',\n      thinkingConfig: { thinkingBudget: 0 }\n    }\n  }\n} }];"
+      }
+    },
+    {
+      "id": "5",
+      "name": "Gemini Flash (Multimodal JSON)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        900,
+        200
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "6",
+      "name": "Parse JSON & Build Markdown",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        200
+      ],
+      "parameters": {
+        "jsCode": "const d = $('Validate, Rate Limit & Turnstile').first().json;\nconst raw = $input.first().json;\nconst parts = Array.isArray(raw.candidates?.[0]?.content?.parts) ? raw.candidates[0].content.parts : [];\nconst nonThought = parts.filter((p) => !p?.thought).map((p) => p?.text || '').join('').trim();\nconst txt = nonThought || parts.map((p) => p?.text || '').join('').trim();\n\nlet doc = null;\ntry {\n  const a = txt.indexOf('{');\n  const b = txt.lastIndexOf('}');\n  doc = JSON.parse(a !== -1 && b > a ? txt.slice(a, b + 1) : txt);\n} catch {\n  doc = null;\n}\n\nif (!doc || !doc.title || !Array.isArray(doc.steps) || !doc.steps.length) {\n  return [{ json: { saveLead: false, responsePayload: { ok: false, error: 'Could not process that recording or text right now. Try a shorter clip or clearer notes.' } } }];\n}\n\nconst s = $getWorkflowStaticData('global');\ns.monthlySops = (s.monthlySops || 0) + 1;\ns.usedEmails[d.email] = (s.usedEmails[d.email] || 0) + 1;\ns.usedIps[d.ip] = (s.usedIps[d.ip] || 0) + 1;\n\nconst mdLines = [\n  `# ${doc.title}`,\n  '',\n  doc.summary || '',\n  ''\n];\nif (Array.isArray(doc.prerequisites) && doc.prerequisites.length) {\n  mdLines.push('## Prerequisites', ...doc.prerequisites.map((p) => `- ${p}`), '');\n}\nmdLines.push('## Steps');\ndoc.steps.forEach((st, i) => {\n  mdLines.push(`${i + 1}. **${st.heading}** — ${st.detail}`);\n});\nif (Array.isArray(doc.warnings) && doc.warnings.length) {\n  mdLines.push('', '## Watch Out For', ...doc.warnings.map((w) => `- ${w}`));\n}\nif (Array.isArray(doc.faq) && doc.faq.length) {\n  mdLines.push('', '## FAQ');\n  for (const item of doc.faq) {\n    mdLines.push(`- **${item.q}** ${item.a}`);\n  }\n}\n\nconst sop = {\n  title: String(doc.title),\n  summary: String(doc.summary || ''),\n  estimatedReadTime: String(doc.estimatedReadTime || '2 min read'),\n  prerequisites: Array.isArray(doc.prerequisites) ? doc.prerequisites : [],\n  steps: doc.steps,\n  warnings: Array.isArray(doc.warnings) ? doc.warnings : [],\n  faq: Array.isArray(doc.faq) ? doc.faq : [],\n  markdown: mdLines.join('\\n')\n};\n\nreturn [{ json: {\n  saveLead: true,\n  name: sop.title.slice(0, 80),\n  email: d.email,\n  message: `[SOP Demo] Format: ${d.format} | Media: ${d.hasMedia ? d.mediaMimeType : 'text'} | Title: ${sop.title}`,\n  responsePayload: { ok: true, sop }\n} }];"
+      }
+    },
+    {
+      "id": "7",
+      "name": "Save Demo Lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "cond-save-lead",
+              "leftValue": "={{ $json.saveLead }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8",
+      "name": "Extract Lead Fields",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        120
+      ],
+      "parameters": {
+        "jsCode": "const { name, email, message } = $input.first().json;\nreturn [{ json: { name, email, message } }];"
+      }
+    },
+    {
+      "id": "9",
+      "name": "Save Lead",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1,
+      "position": [
+        1780,
+        120
+      ],
+      "parameters": {
+        "operation": "insert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "pixel_leads"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": null
+        },
+        "options": {}
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "10",
+      "name": "Return SOP Response",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2000,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Parse JSON & Build Markdown').first().json.responsePayload) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "11",
+      "name": "Reject Request",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        680,
+        420
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: $json.error || 'Request rejected.' }) }}",
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Validate, Rate Limit & Turnstile",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate, Rate Limit & Turnstile": {
+      "main": [
+        [
+          {
+            "node": "Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid?": {
+      "main": [
+        [
+          {
+            "node": "Build Multimodal SOP Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reject Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Multimodal SOP Prompt": {
+      "main": [
+        [
+          {
+            "node": "Gemini Flash (Multimodal JSON)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gemini Flash (Multimodal JSON)": {
+      "main": [
+        [
+          {
+            "node": "Parse JSON & Build Markdown",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse JSON & Build Markdown": {
+      "main": [
+        [
+          {
+            "node": "Save Demo Lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Demo Lead?": {
+      "main": [
+        [
+          {
+            "node": "Extract Lead Fields",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Return SOP Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Lead Fields": {
+      "main": [
+        [
+          {
+            "node": "Save Lead",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Lead": {
+      "main": [
+        [
+          {
+            "node": "Return SOP Response",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false
+  }
+}
