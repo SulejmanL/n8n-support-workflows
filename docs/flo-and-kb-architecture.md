@@ -17,7 +17,7 @@ These two workflows power the live interactive AI experiences on [pixelflow.clou
   - **Hostname normalization:** Matches both apex (`example.com`) and `www.example.com` internal links so valid documentation/about/pricing pages are not dropped.
   - **Anti-bot & CAPTCHA detection:** Detects bot-challenge HTML shells and empty JS-only responses, returning a clear status that unlocks the frontend paste / `.txt` / `.md` upload fallback.
   - **SSRF protection:** Rejects non-HTTP(S) schemes, raw IPv4/IPv6 addresses, `localhost`, and private network hosts before making outbound requests.
-  - **Rate-limit failover:** Handles upstream `429` rate limits by failing over cleanly to a backup model.
+  - **Rate-limit failover:** The primary `Gemini Flash-Lite (Primary)` node uses `onError: continueRegularOutput`. If it returns an error, an empty answer, or a `429`, the `Gemini OK?` check routes the same prompt to `Gemini Flash (Fallback)`, so visitors never see a raw backend error.
 
 ## Testing With cURL
 

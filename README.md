@@ -34,11 +34,22 @@ flowchart LR
     C --> A{Anti-Bot / CAPTCHA Check}
     A -->|Blocked Page| E
     A -->|Usable Text| OK[Return Indexed Knowledge Context]
-    G -->|action = chat| P[Primary LLM Model]
-    P -->|200 OK| R[Grounded Answer JSON]
-    P -->|429 / Quota Error| B[Backup Free LLM Fallback]
+    G -->|action = chat| P[Gemini Flash-Lite - Primary]
+    P -->|Answer returned| R[Grounded Answer JSON]
+    P -->|429 / Error / Empty| B[Gemini Flash - Fallback]
     B --> R
 ```
+
+**Cost & latency design:**
+
+| Decision | Value | Why |
+| :--- | :--- | :--- |
+| Retrieval | No embeddings / vector DB; extracted text injected directly into context | For a one-off demo, indexing cost and setup latency outweigh the benefit |
+| Crawl budget | Max 12 prioritized pages, 1,500 chars per page, 16,000 chars total (~4k tokens) | Keeps every prompt small and predictable |
+| Primary model | `gemini-3.5-flash-lite`, `temperature: 0.35`, `maxOutputTokens: 400` | Cheapest and fastest path for the common case |
+| Fallback model | `gemini-3.8-flash`, called only when the primary fails, returns empty, or hits `429` | Pays for the stronger model only on failure |
+| Conversation memory | Last 6 turns, 600 chars each; question capped at 400 chars | Bounds input tokens per request |
+| Abuse budget | 100 scans / 8 per IP and 250 questions / 15 per IP per day | Hard ceiling on daily spend, enforced with rules instead of the model |
 
 ### 2. Support Escalation & Audit Loop (`support-chatbot-escalation.json`)
 
@@ -61,7 +72,7 @@ Real operational failure modes solved across these workflows:
 1. **Eliminating Silent Support Drops:** Every webhook path returns an explicit JSON payload (including confirmation or contact-capture prompts when an upstream model times out), preventing users from ever hanging on an unanswered chat thread.
 2. **SSRF & Abuse Hardening on Public Webhooks:** The KB crawler validates URL protocols (`http`/`https` only), blocks IP literals, `localhost`, and private ranges, and enforces per-IP daily scan/chat budgets via `$getWorkflowStaticData('global')`.
 3. **Real-World Web Scraping Edge Cases:** Fixed `www.` vs. apex hostname mismatches that previously dropped valid internal links, and added anti-bot/CAPTCHA detection so blocked domains (like Amazon or Cloudflare challenges) trigger a clean paste/upload UI fallback instead of returning fake `"1 page indexed"` results.
-4. **Resilient 429 Failover:** Caught HTTP `429` quota exhaustion in live n8n executions and wired automatic fallback to a secondary LLM provider so end users never see raw backend errors.
+4. **Resilient 429 Failover:** Caught HTTP `429` quota exhaustion in live n8n executions and wired automatic fallback to a secondary Gemini model (`gemini-3.8-flash`) so end users never see raw backend errors.
 
 ---
 
